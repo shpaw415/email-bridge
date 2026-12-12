@@ -2,7 +2,7 @@
   "$schema": "/home/agent/.config/opencode/skills/plugin/open-bot.plugin.schema.json",
   "id": "email-bridge",
   "name": "Email Bridge",
-  "version": "beta-6",
+  "version": "1.0.0",
   "description": "Connects one or several mailboxes (Gmail, Yahoo, Outlook or custom IMAP/SMTP) and gives the agent a CLI to check unread messages, read, search, send, reply, forward, mark and archive mail — plus an Email dashboard tab to add accounts (any mix of providers), pick the default and test connections. App-password auth.",
   "author": "shpaw415",
   "repo": "shpaw415/email-bridge",
