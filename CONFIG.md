@@ -9,16 +9,11 @@ Email Bridge connects one or several mailboxes (IMAP + SMTP) so the agent can ch
 
 ## Adding accounts (preferred: Email dashboard tab)
 
-Open the Email tab: add an account (provider, address, app password; custom servers only for provider `custom`), press **Tester** to prove auth (folder list), star the default with **Défaut**. Each account is stored under `~/.open-bot/pages-data/email-bridge/accounts.json` (chmod 600; the app password is needed for IMAP/SMTP login — never the login password).
+Open the Email tab: add an account (provider, address, app password; custom servers only for provider `custom`), press **Tester** to prove auth (folder list), star the default with **Défaut**. Each account is stored under `~/.open-bot/pages-data/email-bridge/accounts.json` (chmod 600; app passwords are encrypted at rest with AES-256-GCM — key in a chmod-600 `.secret` next to the store). The Email tab is the only way to add or edit an account: never write `accounts.json` by hand (the tab is what encrypts the password). The app password is needed for IMAP/SMTP login — never the account login password.
 
 App passwords: Gmail — Google Account → Security → 2-Step Verification → App passwords. Yahoo — Account Security → Generate app password. Outlook — account.microsoft.com → Security → Advanced → App passwords.
 
-Single-account fallback from the shell (two separate calls):
-
-```sh
-ob-plugin settings email-bridge email-address=you@example.com
-ob-plugin settings email-bridge email-password=XXXXXXXXXXXXXXXX
-```
+Single-account alternative: fill `email-address` and `email-password` on the dashboard **Plugins tab → Email Bridge → Settings** dialog (fields are stored in the plugin config; the password field is masked). Avoid setting the password from a shell command line (`ob-plugin settings email-bridge email-password=…`): the value then appears in the process list and shell history — prefer the settings dialog, or a private shell if you must.
 
 ## Settings (Plugins tab → Email Bridge → Settings)
 
@@ -39,7 +34,7 @@ ob-plugin settings email-bridge email-password=XXXXXXXXXXXXXXXX
 
 1. Ask which provider and address. Do **not** ask them to create the app password alone.
 2. Drive the setup on this thread's desktop: open the provider's app-password page (Gmail: https://myaccount.google.com/apppasswords ; Yahoo: account security ; Outlook: additional security) and click through it. Hand the screen over only for the account password, a 2FA code, or a captcha — then wait until they say they are done, and continue.
-3. Save the 16-character app password on the account (Email tab). Never print it back.
+3. Save the 16-character app password on the account through the Email tab (add or edit the account there — never write `accounts.json` by hand). Never print it back.
 4. Verify: `ob-plugin-email-bridge-email folders --account LABEL`, then a test send to the same address if they want.
 
 ## Proof it works

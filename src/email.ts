@@ -157,7 +157,7 @@ function settingsAccount() {
   const password = vaultGet(cfg, "email-app-password") || cfgGet(cfg, "email-password");
   if (!address || !password) {
     console.error(
-      "error: account not configured. Set the settings 'email-address' and 'email-password' (app password) for plugin email-bridge — dashboard Plugins tab -> Email Bridge -> Settings, or from the shell: ob-plugin settings email-bridge email-address=you@example.com && ob-plugin settings email-bridge email-password=... . App passwords only (Gmail/Yahoo: needs 2FA; Outlook: myaccount.microsoft.com app passwords)."
+      "error: account not configured. Set the settings 'email-address' and 'email-password' (app password) for plugin email-bridge on the dashboard Plugins tab -> Email Bridge -> Settings dialog (prefer the dialog over a shell command line: a password in argv is visible to the process list and shell history). App passwords only (Gmail/Yahoo: needs 2FA; Outlook: myaccount.microsoft.com app passwords)."
     );
     process.exit(2);
   }
