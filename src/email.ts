@@ -771,6 +771,13 @@ function buildMessage(from: { name: string; address: string }, to: string[], cc:
 }
 
 async function smtpSend(acct: ReturnType<typeof resolveAccount>, msg: string, from: string, rcpts: string[]): Promise<void> {
+  // Chokepoint: no whitespace of any kind (CR/LF would inject SMTP commands;
+  // spaces are never valid in a bare address). Fail before anything is written.
+  const addrRe = /^[^\s@]+@[^\s@]+$/;
+  if (!addrRe.test(from)) throw new Error("SMTP: invalid sender address — refused");
+  for (const rc of rcpts) {
+    if (!addrRe.test(rc)) throw new Error("SMTP: invalid recipient address — refused (control characters are not allowed)");
+  }
   const s = await Smtp.connect(acct.smtp.host, acct.smtp.port, acct.smtp.mode, acct.insecure);
   try {
     let r = await s.command("EHLO openbot.local");
@@ -809,7 +816,7 @@ function bareAddresses(list: string[]): string[] {
 function checkAddresses(list: string[], label: string): void {
   for (const a of list) {
     if (!/^[^\s@]+@[^\s@]+$/.test(splitAddresses(a)[0]?.address ?? a.trim())) {
-      console.error(`error: invalid ${label} address: '${a}'. Use name@example.com or "Name" <name@example.com>.`);
+      console.error(`error: invalid ${label} address: '${a.replace(/[\r\n\t]+/g, " ")}'. Use name@example.com or "Name" <name@example.com>.`);
       process.exit(1);
     }
   }
@@ -1035,6 +1042,9 @@ async function cmdReply(opts: Record<string, string | boolean | string[]>, pos: 
     const toOverride = optStrings(opts.to).flatMap((s) => s.split(",")).map((s) => s.trim()).filter(Boolean);
     const to = toOverride.length ? toOverride : replyTo ? [replyTo.address] : [];
     if (!to.length) { console.error("error: no reply address found; pass --to"); process.exit(1); }
+    // Reply-To/From come from the incoming message (attacker-controlled): same
+    // strict validation as send — any whitespace (incl. CR/LF injection) is refused.
+    checkAddresses(to, "reply");
     const origSubj = decodeRfc2047(headers.get("subject") ?? "");
     const subject = typeof opts.subject === "string" ? opts.subject : (/^\s*(re|aw)\s*:/i.test(origSubj) ? origSubj : "Re: " + origSubj);
     const mid = headers.get("message-id") ?? "";
@@ -1056,6 +1066,7 @@ async function cmdForward(opts: Record<string, string | boolean | string[]>, pos
   const acct = resolveAccount();
   const to = optStrings(opts.to).flatMap((s) => s.split(",")).map((s) => s.trim()).filter(Boolean);
   if (!to.length) { console.error("error: forward needs --to recipient@example.com"); process.exit(1); }
+  checkAddresses(to, "to");
   await withImap(acct, async (c) => {
     const folder = await c.resolveFolder(typeof opts.folder === "string" ? opts.folder : "INBOX");
     await c.select(folder);
