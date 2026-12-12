@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as tls from "node:tls";
 import * as net from "node:net";
+import * as crypto from "node:crypto";
 
 // ---------- config ----------
 
@@ -32,10 +33,44 @@ type StoredAccount = {
   insecure: boolean;
 };
 
+// App passwords in accounts.json are encrypted at rest (AES-256-GCM, key in a
+// 0600 .secret file next to the store). Values without the enc: prefix are
+// legacy plaintext, still readable so older stores keep working; the page
+// server re-encrypts them on its next write.
+const ENC_PREFIX = "enc:v1:";
+
+function secretKey(): Buffer {
+  const p = path.join(path.dirname(ACCOUNTS_PATH), ".secret");
+  try {
+    const k = fs.readFileSync(p);
+    if (k.length === 32) return k;
+  } catch {}
+  const k = crypto.randomBytes(32);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, k, { mode: 0o600 });
+  try { fs.chmodSync(p, 0o600); } catch {}
+  return k;
+}
+
+function decSecret(v: string): string {
+  if (!v || !v.startsWith(ENC_PREFIX)) return v;
+  try {
+    const raw = Buffer.from(v.slice(ENC_PREFIX.length), "base64");
+    const d = crypto.createDecipheriv("aes-256-gcm", secretKey(), raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
 function loadAccounts(): { defaultId: string; accounts: StoredAccount[] } {
   try {
     const j = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8"));
-    return { defaultId: String(j.defaultId ?? ""), accounts: Array.isArray(j.accounts) ? j.accounts : [] };
+    const accounts: StoredAccount[] = Array.isArray(j.accounts)
+      ? j.accounts.map((a: StoredAccount) => ({ ...a, password: decSecret(String(a.password ?? "")) }))
+      : [];
+    return { defaultId: String(j.defaultId ?? ""), accounts };
   } catch {
     return { defaultId: "", accounts: [] };
   }

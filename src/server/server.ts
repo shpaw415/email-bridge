@@ -3,6 +3,7 @@
 // Runs under the open-bot control plane (OPEN_BOT_PAGE_PORT / OPEN_BOT_PAGE_TOKEN).
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as crypto from "node:crypto";
 
 const PORT = Number(process.env.OPEN_BOT_PAGE_PORT ?? 4760);
 const TOKEN = process.env.OPEN_BOT_PAGE_TOKEN ?? "";
@@ -23,10 +24,51 @@ type StoredAccount = {
   smtpHost: string; smtpPort: number; smtpMode: string; insecure: boolean;
 };
 
+// App passwords are encrypted at rest (AES-256-GCM; random key in a 0600
+// .secret file next to the store, created on first write). Legacy plaintext
+// values read through unchanged and are re-encrypted on the next save.
+const ENC_PREFIX = "enc:v1:";
+
+function secretKey(): Buffer {
+  const p = path.join(path.dirname(ACCOUNTS_PATH), ".secret");
+  try {
+    const k = fs.readFileSync(p);
+    if (k.length === 32) return k;
+  } catch {}
+  const k = crypto.randomBytes(32);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, k, { mode: 0o600 });
+  try { fs.chmodSync(p, 0o600); } catch {}
+  return k;
+}
+
+function encSecret(plain: string): string {
+  if (!plain) return "";
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", secretKey(), iv);
+  const ct = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return ENC_PREFIX + Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64");
+}
+
+function decSecret(v: string): string {
+  if (!v || !v.startsWith(ENC_PREFIX)) return v;
+  try {
+    const raw = Buffer.from(v.slice(ENC_PREFIX.length), "base64");
+    const d = crypto.createDecipheriv("aes-256-gcm", secretKey(), raw.subarray(0, 12));
+    d.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
 function loadAccounts(): { defaultId: string; accounts: StoredAccount[] } {
   try {
     const j = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, "utf8"));
-    return { defaultId: String(j.defaultId ?? ""), accounts: Array.isArray(j.accounts) ? j.accounts : [] };
+    const accounts: StoredAccount[] = Array.isArray(j.accounts)
+      ? j.accounts.map((a: StoredAccount) => ({ ...a, password: decSecret(String(a.password ?? "")) }))
+      : [];
+    return { defaultId: String(j.defaultId ?? ""), accounts };
   } catch {
     return { defaultId: "", accounts: [] };
   }
@@ -34,7 +76,8 @@ function loadAccounts(): { defaultId: string; accounts: StoredAccount[] } {
 
 function saveAccounts(data: { defaultId: string; accounts: StoredAccount[] }): void {
   fs.mkdirSync(path.dirname(ACCOUNTS_PATH), { recursive: true });
-  fs.writeFileSync(ACCOUNTS_PATH, JSON.stringify(data, null, 1), { mode: 0o600 });
+  const out = { defaultId: data.defaultId, accounts: data.accounts.map((a) => ({ ...a, password: encSecret(a.password) })) };
+  fs.writeFileSync(ACCOUNTS_PATH, JSON.stringify(out, null, 1), { mode: 0o600 });
 }
 
 function masked(a: StoredAccount) {
@@ -61,8 +104,10 @@ function json(res: unknown, status = 200): Response {
 }
 
 function checkToken(req: Request): boolean {
-  if (!TOKEN) return true;
-  if (TOKEN === "dev-preview") return true;
+  // Fail closed: when no token is configured nothing is authorized — every
+  // API route requires the exact x-open-bot-page-token the control-plane
+  // proxy injects. No dev literal, no open-by-default bypass.
+  if (!TOKEN) return false;
   return req.headers.get("x-open-bot-page-token") === TOKEN;
 }
 
